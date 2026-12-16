@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         밤호박 검색 도우미
 // @namespace    bamhobak
-// @version      1.0.12
+// @version      1.0.13
 // @description  네이버 검색: 블로그 이웃 수·카페 개설일/회원 수·통합 20위 버튼·키워드 월 검색량
 // @match        https://search.naver.com/*
 // @match        https://m.search.naver.com/*

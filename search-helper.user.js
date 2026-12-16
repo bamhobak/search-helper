@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         밤호박 검색 도우미
 // @namespace    bamhobak
-// @version      1.0.12
+// @version      1.0.13
 // @description  네이버 검색: 블로그 이웃 수·카페 개설일/회원 수·통합 20위 버튼·키워드 월 검색량
 // @match        https://search.naver.com/*
 // @match        https://m.search.naver.com/*
@@ -366,6 +366,8 @@
 
   const num = (v) => (typeof v === 'number' ? v : null); // '< 10' 같은 글자는 null
   const show = (v) => (typeof v === 'number' ? v.toLocaleString('ko-KR') : String(v));
+  // 1만 이상은 만·천 단위로 줄임 (39,053,300 → 3,905만 3천), 1만 미만·'< 10' 은 그대로
+  const short = (v) => (typeof v === 'number' && v >= 10000 ? fmtShort(v) : show(v));
 
   function paintVolume(el, info) {
     el.classList.remove('err');
@@ -375,12 +377,13 @@
       return;
     }
     const pc = num(info.pc), mo = num(info.mo);
-    const total = pc != null && mo != null ? (pc + mo).toLocaleString('ko-KR') : (pc == null && mo == null ? '< 20' : '약 ' + ((pc || 0) + (mo || 0)).toLocaleString('ko-KR'));
+    const sum = (pc || 0) + (mo || 0);
+    const total = pc != null && mo != null ? short(sum) : (pc == null && mo == null ? '< 20' : '약 ' + short(sum));
     el.innerHTML = '';
     const b = document.createElement('b');
     b.textContent = '월 ' + total;
-    el.append(b, `PC ${show(info.pc)} · 모바일 ${show(info.mo)}`);
-    el.title = `${info.kw} 월간 검색량(최근 30일)\nPC ${show(info.pc)}\n모바일 ${show(info.mo)}\n광고 경쟁 ${info.comp || '-'}`;
+    el.append(b, `PC ${short(info.pc)} · 모바일 ${short(info.mo)}`);
+    el.title = `${info.kw} 월간 검색량(최근 30일)\n합계 ${sum.toLocaleString('ko-KR')}\nPC ${show(info.pc)}\n모바일 ${show(info.mo)}\n광고 경쟁 ${info.comp || '-'}`;
   }
 
   async function loadVolume(q, el) {
