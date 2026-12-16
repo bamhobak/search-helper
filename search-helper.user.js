@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         밤호박 검색 도우미
 // @namespace    bamhobak
-// @version      1.0.13
-// @description  네이버 검색: 블로그 이웃 수·카페 개설일/회원 수·통합 20위 버튼·키워드 월 검색량
+// @version      1.0.16
+// @description  네이버 검색: 블로그 이웃 수·카페 등급/개설일/회원 수·통합 20위 버튼·키워드 월 검색량
 // @match        https://search.naver.com/*
 // @match        https://m.search.naver.com/*
 // @grant        GM_xmlhttpRequest
@@ -43,7 +43,7 @@
   }
   if (typeof GM_registerMenuCommand === 'function') GM_registerMenuCommand('검색광고 키 넣기', askKeys);
 
-  const CACHE_KEY = 'nbr_cache_v2';
+  const CACHE_KEY = 'nbr_cache_v3';
   const CACHE_MS = 6 * 60 * 60 * 1000; // 6시간
   const MAX_PARALLEL = 4;
 
@@ -72,9 +72,16 @@
         const r = j.message && j.message.result;
         if (r && r.cafeInfoView) {
           const v = r.cafeInfoView;
-          return { mem: r.memberCount, open: v.openDate, name: v.cafeName, power: !!v.powerCafe };
+          return { mem: r.memberCount, open: v.openDate, name: v.cafeName, power: !!v.powerCafe, cid: v.cafeId };
         }
         return null;
+      },
+      // 카페 등급(씨앗·새싹·잎새·가지·열매·나무 n단계, 숲)은 카페 번호로 따로 받음. 실패해도 나머지는 그대로 표시
+      async extra(out, id) {
+        if (!out.cid) return;
+        const r = await getJson('https://apis.naver.com/cafe-web/cafe-cafeinfo-api/v1.0/cafes/' + out.cid + '/ranking?size=1', 'https://cafe.naver.com/' + id);
+        const cur = r.j && r.j.result && r.j.result.step && r.j.result.step.current;
+        if (cur && cur.name) { out.grade = cur.name; out.gradeDesc = cur.nameDesc || cur.name; }
       },
     },
   };
@@ -117,6 +124,18 @@
     }
   }
 
+  function getJson(url, referer) {
+    return new Promise((res) => GM_xmlhttpRequest({
+      method: 'GET',
+      url,
+      headers: { Referer: referer, Accept: 'application/json' },
+      timeout: 15000,
+      onload: (r) => { try { res({ j: JSON.parse(r.responseText) }); } catch (e) { res({ err: '실패' }); } },
+      onerror: () => res({ err: '실패' }),
+      ontimeout: () => res({ err: '시간초과' }),
+    }));
+  }
+
   function fetchInfo(kind, id) {
     const key = kind + ':' + id;
     const c = cache[key];
@@ -124,25 +143,16 @@
     if (pending.has(key)) return pending.get(key);
     const K = KINDS[kind];
     const p = new Promise((resolve) => {
-      queue.push(() => new Promise((done) => {
-        const finish = (out) => { resolve(out); done(); };
-        GM_xmlhttpRequest({
-          method: 'GET',
-          url: K.url(id),
-          headers: { Referer: K.referer(id), Accept: 'application/json' },
-          timeout: 15000,
-          onload: (r) => {
-            let out = null;
-            try { out = K.parse(JSON.parse(r.responseText)); } catch (e) { /* 실패 */ }
-            if (!out) out = { err: '실패' };
-            out.t = Date.now();
-            if (!out.err) { cache[key] = out; saveCache(); }
-            finish(out);
-          },
-          onerror: () => finish({ err: '실패' }),
-          ontimeout: () => finish({ err: '시간초과' }),
-        });
-      }));
+      queue.push(async () => {
+        const r = await getJson(K.url(id), K.referer(id));
+        let out = null;
+        try { out = r.j ? K.parse(r.j) : null; } catch (e) { /* 실패 */ }
+        if (!out) out = { err: r.err || '실패' };
+        if (!out.err && K.extra) { try { await K.extra(out, id); } catch (e) { /* 등급만 빠짐 */ } }
+        out.t = Date.now();
+        if (!out.err) { cache[key] = out; saveCache(); }
+        resolve(out);
+      });
       pump();
     });
     pending.set(key, p);
@@ -158,6 +168,15 @@
     if (isNaN(d)) return s || '-';
     const p = (x) => String(x).padStart(2, '0');
     return `${full ? d.getFullYear() : p(d.getFullYear() % 100)}.${p(d.getMonth() + 1)}.${p(d.getDate())}`;
+  }
+
+  // 카페 개설일: 2025년 이후 = 25.03(연·월), 그 전 = 24년·19년
+  function fmtOpen(s) {
+    const d = new Date(s);
+    if (isNaN(d)) return s || '-';
+    const yy = String(d.getFullYear() % 100).padStart(2, '0');
+    if (d.getFullYear() >= 2025) return yy + '.' + String(d.getMonth() + 1).padStart(2, '0');
+    return yy + '년';
   }
 
   // 2,344,188 → 234만 4천 / 64,885 → 6만 4천 / 3,227 → 3천 / 850 → 850
@@ -195,14 +214,19 @@
       const n = info.mem;
       const t = tier(n, 1000, 10000, 100000);
       if (t) badge.classList.add(t);
-      const open = fmtDate(info.open);
+      const sep = () => {
+        const x = document.createElement('span');
+        x.className = 'nbr-sep';
+        x.textContent = '|';
+        return x;
+      };
       badge.innerHTML = '';
-      badge.append(open);
-      const sep = document.createElement('span');
-      sep.className = 'nbr-sep';
-      sep.textContent = '|';
-      badge.append(sep, fmtShort(n));
-      badge.title = `${info.name || ''}${info.power ? ' (대표카페)' : ''}\n개설 ${fmtDate(info.open, true)}\n회원 ${fmt(n)}`;
+      // 열매1단계 → 열매1, 숲 → 숲
+      if (info.grade) badge.append(info.grade.replace('단계', ''), sep());
+      badge.append(fmtOpen(info.open), sep(), fmtShort(n));
+      badge.title = `${info.name || ''}${info.power ? ' (대표카페)' : ''}` +
+        (info.grade ? `\n등급 ${info.grade}${info.gradeDesc && info.gradeDesc !== info.grade ? ' (' + info.gradeDesc + ')' : ''}` : '') +
+        `\n개설 ${fmtDate(info.open, true)}\n회원 ${fmt(n)}`;
     }
   }
 
