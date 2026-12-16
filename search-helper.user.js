@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         밤호박 검색 도우미
 // @namespace    bamhobak
-// @version      1.0.11
+// @version      1.0.12
 // @description  네이버 검색: 블로그 이웃 수·카페 개설일/회원 수·통합 20위 버튼·키워드 월 검색량
 // @match        https://search.naver.com/*
 // @match        https://m.search.naver.com/*
@@ -432,14 +432,50 @@
     }
   }
 
-  addUrTab();
+  // ---------- 켜기/끄기 (왼쪽 아래 아이콘 · Alt+Q · 탬퍼 메뉴) ----------
+  let enabled = GM_getValue('enabled', true);
+  const toggleStyle = document.createElement('style');
+  toggleStyle.textContent = `
+    html.nbr-off .nbr-badge, html.nbr-off .nbr-ur-tab, html.nbr-off .nbr-kw{display:none !important}
+    .nbr-toggle{position:fixed;left:16px;bottom:16px;z-index:99999;width:34px;height:34px;border-radius:50%;
+      border:none;cursor:pointer;font:700 14px/34px sans-serif;text-align:center;padding:0;
+      background:#03c75a;color:#fff;box-shadow:0 2px 8px rgba(0,0,0,.2);opacity:.85;transition:opacity .15s}
+    .nbr-toggle:hover{opacity:1}
+    html.nbr-off .nbr-toggle{background:#ced4da;color:#fff;opacity:.6}
+  `;
+  document.head.appendChild(toggleStyle);
 
-  scan(document);
+  const toggleBtn = document.createElement('button');
+  toggleBtn.className = 'nbr-toggle';
+  toggleBtn.type = 'button';
+  toggleBtn.textContent = '밤';
 
-  // 더보기·무한 스크롤로 늘어나는 결과도 처리
+  function applyEnabled() {
+    document.documentElement.classList.toggle('nbr-off', !enabled);
+    toggleBtn.title = '밤호박 검색 도우미 ' + (enabled ? '켜짐' : '꺼짐') + ' — 누르거나 Alt+Q 로 ' + (enabled ? '끄기' : '켜기');
+    if (enabled) { addUrTab(); scan(document); }
+  }
+  function toggleEnabled() {
+    enabled = !enabled;
+    GM_setValue('enabled', enabled);
+    applyEnabled();
+  }
+  toggleBtn.addEventListener('click', toggleEnabled);
+  document.addEventListener('keydown', (e) => {
+    if (e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey && e.code === 'KeyQ') {
+      e.preventDefault();
+      toggleEnabled();
+    }
+  }, true);
+  if (typeof GM_registerMenuCommand === 'function') GM_registerMenuCommand('켜기/끄기 (Alt+Q)', toggleEnabled);
+  document.body.appendChild(toggleBtn);
+  applyEnabled();
+
+  // 더보기·무한 스크롤로 늘어나는 결과도 처리 (꺼져 있으면 아무것도 안 함)
   let scanTimer = null;
   new MutationObserver(() => {
+    if (!enabled) return;
     clearTimeout(scanTimer);
-    scanTimer = setTimeout(() => { addUrTab(); scan(document); }, 300);
+    scanTimer = setTimeout(() => { if (enabled) { addUrTab(); scan(document); } }, 300);
   }).observe(document.body, { childList: true, subtree: true });
 })();
