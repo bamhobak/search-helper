@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         밤호박 검색 도우미
 // @namespace    bamhobak
-// @version      1.0.25
+// @version      1.0.26
 // @description  네이버 검색: 블로그 이웃 수·카페 등급/개설일/회원 수·통합 20위 버튼·키워드 월 검색량·분류·우리 아이디 표시
 // @match        https://search.naver.com/*
 // @match        https://m.search.naver.com/*
@@ -113,7 +113,7 @@
     .nbr-ours{display:inline-flex;align-items:center;gap:4px;flex:none;margin-left:6px;vertical-align:middle}
     .nbr-ours-layer{position:absolute;left:0;top:0;width:0;height:0;z-index:50}
     .nbr-ours.side{position:absolute;margin:0;flex-direction:column;align-items:flex-end}
-    .nbr-ours-chip{display:inline-block;padding:2px 9px;border-radius:10px;font-size:12px;line-height:18px;
+    .nbr-ours-chip{display:inline-block;padding:3px 12px;border-radius:12px;font-size:14px;line-height:20px;
       font-weight:700;white-space:nowrap;cursor:default;color:#fff}
     .nbr-ours-chip.auto{background:#2b8a3e}
     .nbr-ours-chip.post{background:#7048e8}
@@ -426,14 +426,14 @@
       if (inAuto) {
         const x = document.createElement('span');
         x.className = 'nbr-ours-chip auto';
-        x.textContent = '우리 아이디';
+        x.textContent = '우리';
         x.title = `우리 아이디 ${id}\n오토봇 계정 시트`;
         box.append(x);
       }
       if (p) {
         const x = document.createElement('span');
         x.className = 'nbr-ours-chip post';
-        x.textContent = '육성 아이디';
+        x.textContent = '육성';
         x.title = `육성 아이디 ${id}\n포스트봇 ${p[0]} 탭` + (p[1] ? ` · 상태 ${p[1]}` : '');
         box.append(x);
       }
