@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         밤호박 검색 도우미
 // @namespace    bamhobak
-// @version      1.0.21
+// @version      1.0.22
 // @description  네이버 검색: 블로그 이웃 수·카페 등급/개설일/회원 수·통합 20위 버튼·키워드 월 검색량·분류·우리 아이디 표시
 // @match        https://search.naver.com/*
 // @match        https://m.search.naver.com/*
@@ -326,9 +326,14 @@
   }
 
   // ---------- 우리 회사 아이디 (오토봇 계정 시트 · 포스트봇 키우기 시트) ----------
-  // 두 시트의 Apps Script 창구 주소·열쇠는 공개 파일에 넣지 않고, PC마다 탬퍼 메뉴 '우리 아이디 연결하기'로 한 번 넣음(GM 저장소).
+  // 두 시트의 Apps Script 창구 — 아이디 전용 열쇠(비번·다른 기능은 못 받음)라 스크립트에 넣어 둠(12-19 사용자 결정).
+  // 탬퍼 메뉴 '우리 아이디 연결하기'로 다른 값을 넣으면 그게 먼저 쓰임
   // 창구의 '아이디만' 기능(op=ids, 아이디 전용 열쇠)으로 받음 — 비번은 처음부터 안 옴. 24시간마다 뒤에서 새로 받음
-  let OURS_SRC = GM_getValue('ours_src', null); // { auto: {url, key}, post: {url, key} }
+  const BUILTIN_OURS_SRC = {
+    auto: { url: 'https://script.google.com/macros/s/AKfycbz-WcejTv1sS7T7MGI9I5xUBAEo87kCXba43DZZUs95BtCvUraNZ4aMbme97QYPqcU/exec', key: 'QWa6BujutaddZKE19pZmC0Kt' },
+    post: { url: 'https://script.google.com/macros/s/AKfycbyci86bCd2dqYz1iUYFhPwjAhX8SDNqHrCkLwJhgua5xrSL1EKdtKlVfgehyT5IA2K5Pg/exec', key: 'Oblwlb5zhax9x2PBeV7Jf5xv' },
+  };
+  let OURS_SRC = GM_getValue('ours_src', null) || BUILTIN_OURS_SRC; // { auto: {url, key}, post: {url, key} }
   const OURS_MS = 24 * 60 * 60 * 1000;
   const NAVER_ID_RE = /^(?=.*[a-z])[a-z0-9_-]{3,20}$/;
   const ID_HEAD = new Set(['아이디', 'id', '네이버', '네이버아이디', '계정', 'naver', 'naver id']);
@@ -342,9 +347,9 @@
     if (v == null) return;
     const [au, ak, pu, pk] = v.split('|').map((x) => (x || '').trim());
     if (!v.trim()) {
-      OURS_SRC = null; ours = null;
-      GM_setValue('ours_src', null); GM_setValue('ours_v1', null);
-      document.querySelectorAll('.nbr-ours').forEach((x) => x.remove());
+      OURS_SRC = BUILTIN_OURS_SRC;
+      GM_setValue('ours_src', null);
+      loadOurs(true);
       return;
     }
     if (!/^https:\/\/script\.google\.com\//.test(au) || !/^https:\/\/script\.google\.com\//.test(pu) || !ak || !pk) {
