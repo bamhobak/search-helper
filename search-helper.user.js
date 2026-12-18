@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         밤호박 검색 도우미
 // @namespace    bamhobak
-// @version      1.0.22
+// @version      1.0.23
 // @description  네이버 검색: 블로그 이웃 수·카페 등급/개설일/회원 수·통합 20위 버튼·키워드 월 검색량·분류·우리 아이디 표시
 // @match        https://search.naver.com/*
 // @match        https://m.search.naver.com/*
@@ -110,9 +110,13 @@
     .nbr-badge.t3{background:#fff1e0;color:#d9480f}
     .nbr-badge.official{background:#e6f7ec;color:#0b8a3e}
     .nbr-badge.err{background:#fff0f0;color:#c92a2a;font-weight:400}
-    .nbr-ours{display:inline-flex;align-items:center;flex:none;margin-left:6px;padding:1px 8px;border-radius:10px;
-      font-size:12px;line-height:18px;font-weight:700;white-space:nowrap;vertical-align:middle;cursor:default;
-      background:#7048e8;color:#fff}
+    .nbr-ours{display:inline-flex;align-items:center;gap:4px;flex:none;margin-left:6px;vertical-align:middle}
+    .nbr-ours-layer{position:absolute;left:0;top:0;width:0;height:0;z-index:50}
+    .nbr-ours.side{position:absolute;margin:0;flex-direction:column;align-items:flex-end}
+    .nbr-ours-chip{display:inline-block;padding:2px 9px;border-radius:10px;font-size:12px;line-height:18px;
+      font-weight:700;white-space:nowrap;cursor:default;color:#fff}
+    .nbr-ours-chip.auto{background:#e8590c}
+    .nbr-ours-chip.post{background:#7048e8}
     .nbr-badge .nbr-sep{margin:0 5px;opacity:.45;font-weight:400}
   `;
   document.head.appendChild(style);
@@ -399,32 +403,78 @@
       ours = o;
       GM_setValue('ours_v1', o);
       document.querySelectorAll('.nbr-ours').forEach((x) => x.remove());
+      oursPlaced.length = 0;
+      document.querySelectorAll('.nbr-badge[data-ours]').forEach((x) => delete x.dataset.ours);
       markOurs();
     }).catch(() => { /* 다음에 다시 */ }).finally(() => { oursLoading = false; });
   }
 
   let oursAutoSet = null;
+  // 결과 칸 왼쪽 빈 곳에 '우리 아이디'(오토봇 계정 시트)·'육성 아이디'(포스트봇 시트) 표시
   function markOurs() {
     if (!ours || !OURS_SRC) return;
     if (!oursAutoSet || oursAutoSet.t !== ours.t) oursAutoSet = { t: ours.t, s: new Set(ours.auto) };
     for (const badge of document.querySelectorAll('.nbr-badge[data-key^="blog:"]')) {
-      const prev = badge.previousElementSibling;
-      if (prev && prev.classList.contains('nbr-ours')) continue;
+      if (badge.dataset.ours) continue;
+      badge.dataset.ours = '1';
       const id = badge.dataset.key.slice(5).toLowerCase();
       const inAuto = oursAutoSet.s.has(id);
       const p = ours.post[id];
       if (!inAuto && !p) continue;
-      const chip = document.createElement('span');
-      chip.className = 'nbr-ours';
-      const parts = [];
-      if (inAuto) parts.push('오토봇');
-      if (p) parts.push('포스트봇 ' + p[0]);
-      chip.textContent = parts.join(' · ');
-      chip.title = `우리 회사 아이디 ${id}` + (inAuto ? '\n오토봇 계정 시트' : '') +
-        (p ? `\n포스트봇 ${p[0]} 탭` + (p[1] ? ` · 상태 ${p[1]}` : '') : '');
-      badge.before(chip);
+      const box = document.createElement('span');
+      box.className = 'nbr-ours';
+      if (inAuto) {
+        const x = document.createElement('span');
+        x.className = 'nbr-ours-chip auto';
+        x.textContent = '우리 아이디';
+        x.title = `우리 아이디 ${id}\n오토봇 계정 시트`;
+        box.append(x);
+      }
+      if (p) {
+        const x = document.createElement('span');
+        x.className = 'nbr-ours-chip post';
+        x.textContent = '육성 아이디';
+        x.title = `육성 아이디 ${id}\n포스트봇 ${p[0]} 탭` + (p[1] ? ` · 상태 ${p[1]}` : '');
+        box.append(x);
+      }
+      // 결과 상자가 overflow:hidden 이라 안에 두면 잘림 → 페이지 맨 위 층에 두고 프로필 줄 왼쪽에 맞춤
+      const row = badge.closest('.sds-comps-profile') || badge.parentElement;
+      box.classList.add('side');
+      oursLayer().append(box);
+      oursPlaced.push({ box, row });
+    }
+    placeOurs();
+  }
+
+  const oursPlaced = [];
+  let oursLayerEl = null;
+  function oursLayer() {
+    if (!oursLayerEl || !oursLayerEl.isConnected) {
+      oursLayerEl = document.createElement('div');
+      oursLayerEl.className = 'nbr-ours-layer';
+      document.body.append(oursLayerEl);
+    }
+    return oursLayerEl;
+  }
+  function placeOurs() {
+    for (let i = oursPlaced.length - 1; i >= 0; i--) {
+      const { box, row } = oursPlaced[i];
+      if (!row.isConnected || !box.isConnected) { box.remove(); oursPlaced.splice(i, 1); continue; }
+      const r = row.getBoundingClientRect();
+      if (!r.width && !r.height) { box.style.display = 'none'; continue; }
+      box.style.display = '';
+      const w = box.offsetWidth;
+      box.style.left = Math.max(4, r.left + window.scrollX - 14 - w) + 'px';
+      box.style.top = (r.top + window.scrollY + r.height / 2 - box.offsetHeight / 2) + 'px';
     }
   }
+  let placeRaf = 0;
+  const placeLater = () => { if (!placeRaf) placeRaf = requestAnimationFrame(() => { placeRaf = 0; placeOurs(); }); };
+  window.addEventListener('resize', placeLater);
+  new MutationObserver(placeLater).observe(document.body, { childList: true, subtree: true });
+  if (window.ResizeObserver) new ResizeObserver(placeLater).observe(document.body);
+  window.addEventListener('load', placeLater);
+
   if (typeof GM_registerMenuCommand === 'function') {
     GM_registerMenuCommand('우리 아이디 연결하기', askOursSrc);
     GM_registerMenuCommand('우리 아이디 새로 불러오기', () => loadOurs(true));
