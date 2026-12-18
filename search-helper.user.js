@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         밤호박 검색 도우미
 // @namespace    bamhobak
-// @version      1.0.18
+// @version      1.0.19
 // @description  네이버 검색: 블로그 이웃 수·카페 등급/개설일/회원 수·통합 20위 버튼·키워드 월 검색량·분류
 // @match        https://search.naver.com/*
 // @match        https://m.search.naver.com/*
@@ -350,14 +350,13 @@
     kw.className = 'nbr-kw';
     const cat = document.createElement('span');
     cat.className = 'nbr-cat';
-    // 검색량은 검색창 바깥 오른쪽, 분류는 그 오른쪽
+    // 검색량은 검색창 바깥 오른쪽, 분류는 그 아래 줄
     const searchArea = document.querySelector('.search_area');
     if (searchArea) {
       const box = document.createElement('span');
       box.className = 'nbr-kwbox';
       box.append(kw, cat);
       searchArea.appendChild(box);
-      fitKwBox(box);
     }
 
     const nav = document.querySelector('.lnb_nav_area');
@@ -389,8 +388,7 @@
     .nbr-kw b{font-size:15px;color:#212529;font-weight:700}
     .nbr-kw.err{color:#c92a2a}
     .nbr-kwbox{position:absolute;left:calc(100% + 18px);top:50%;transform:translateY(-50%);z-index:5;
-      display:inline-flex;align-items:center;gap:12px;white-space:nowrap}
-    .nbr-kwbox.stack{flex-direction:column;align-items:flex-start;gap:3px}
+      display:inline-flex;flex-direction:column;align-items:flex-start;gap:3px;white-space:nowrap}
     .nbr-kwbox .nbr-kw{margin:0;font-size:14px}
     .nbr-kwbox .nbr-kw b{font-size:17px}
     .nbr-cat{display:inline-flex;align-items:center;gap:6px;font-size:13px;white-space:nowrap;cursor:default}
@@ -403,22 +401,6 @@
     .nbr-cat-chip.none{background:none;color:#adb5bd;font-weight:400;padding:2px 2px}
   `;
   document.head.appendChild(kwStyle);
-
-  // 오른쪽 위 로그인·메뉴 단추에 닿으면 분류를 검색량 아래 줄로 내림
-  function fitKwBox(box) {
-    let raf = 0;
-    const fit = () => {
-      raf = 0;
-      const gnb = document.querySelector('#gnb_lst, #gnb');
-      const limit = (gnb && gnb.getBoundingClientRect().left) || window.innerWidth;
-      box.classList.remove('stack');
-      if (box.getBoundingClientRect().right > limit - 10) box.classList.add('stack');
-    };
-    const later = () => { if (!raf) raf = requestAnimationFrame(fit); };
-    new MutationObserver(later).observe(box, { childList: true, subtree: true, characterData: true });
-    window.addEventListener('resize', later);
-    later();
-  }
 
   async function sign(msg) {
     const enc = new TextEncoder();
