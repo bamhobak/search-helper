@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         밤호박 검색 도우미
 // @namespace    bamhobak
-// @version      1.0.27
+// @version      1.0.28
 // @description  네이버 검색: 블로그 이웃 수·카페 등급/개설일/회원 수·통합 20위 버튼·키워드 월 검색량·분류·우리 아이디 표시
 // @match        https://search.naver.com/*
 // @match        https://m.search.naver.com/*
@@ -829,10 +829,12 @@
   applyEnabled();
 
   // 더보기·무한 스크롤로 늘어나는 결과도 처리 (꺼져 있으면 아무것도 안 함)
-  let scanTimer = null;
+  // 네이버가 처음 그린 결과 상자를 0.2~0.3초 뒤 통째로 다시 그려 배지가 같이 지워짐 → 바뀌면 다음 화면 틀에 바로 다시 붙임
+  // (예전엔 '변화가 0.3초 멈추면' 이라 계속 미뤄져 1초 넘게 비었음). 값은 저장돼 있어 바로 그려짐
+  let scanQueued = false;
   new MutationObserver(() => {
-    if (!enabled) return;
-    clearTimeout(scanTimer);
-    scanTimer = setTimeout(() => { if (enabled) { addUrTab(); scan(document); } }, 300);
+    if (!enabled || scanQueued) return;
+    scanQueued = true;
+    requestAnimationFrame(() => { scanQueued = false; if (enabled) { addUrTab(); scan(document); } });
   }).observe(document.body, { childList: true, subtree: true });
 })();
