@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         밤호박 검색 도우미
 // @namespace    bamhobak
-// @version      1.0.26
+// @version      1.0.27
 // @description  네이버 검색: 블로그 이웃 수·카페 등급/개설일/회원 수·통합 20위 버튼·키워드 월 검색량·분류·우리 아이디 표시
 // @match        https://search.naver.com/*
 // @match        https://m.search.naver.com/*
@@ -426,14 +426,14 @@
       if (inAuto) {
         const x = document.createElement('span');
         x.className = 'nbr-ours-chip auto';
-        x.textContent = '우리';
+        x.textContent = '밤호박'; // 초록 = 오토봇 계정 시트(우리 아이디)
         x.title = `우리 아이디 ${id}\n오토봇 계정 시트`;
         box.append(x);
       }
       if (p) {
         const x = document.createElement('span');
         x.className = 'nbr-ours-chip post';
-        x.textContent = '육성';
+        x.textContent = '밤호박'; // 보라 = 포스트봇 시트(육성 아이디)
         x.title = `육성 아이디 ${id}\n포스트봇 ${p[0]} 탭` + (p[1] ? ` · 상태 ${p[1]}` : '');
         box.append(x);
       }
