@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         밤호박 검색 도우미
 // @namespace    bamhobak
-// @version      1.0.19
-// @description  네이버 검색: 블로그 이웃 수·카페 등급/개설일/회원 수·통합 20위 버튼·키워드 월 검색량·분류
+// @version      1.0.21
+// @description  네이버 검색: 블로그 이웃 수·카페 등급/개설일/회원 수·통합 20위 버튼·키워드 월 검색량·분류·우리 아이디 표시
 // @match        https://search.naver.com/*
 // @match        https://m.search.naver.com/*
 // @grant        GM_xmlhttpRequest
@@ -12,6 +12,8 @@
 // @connect      m.blog.naver.com
 // @connect      apis.naver.com
 // @connect      api.searchad.naver.com
+// @connect      script.google.com
+// @connect      script.googleusercontent.com
 // @run-at       document-idle
 // @updateURL    https://bamhobak.github.io/search-helper/search-helper.meta.js
 // @downloadURL  https://bamhobak.github.io/search-helper/search-helper.user.js
@@ -108,6 +110,9 @@
     .nbr-badge.t3{background:#fff1e0;color:#d9480f}
     .nbr-badge.official{background:#e6f7ec;color:#0b8a3e}
     .nbr-badge.err{background:#fff0f0;color:#c92a2a;font-weight:400}
+    .nbr-ours{display:inline-flex;align-items:center;flex:none;margin-left:6px;padding:1px 8px;border-radius:10px;
+      font-size:12px;line-height:18px;font-weight:700;white-space:nowrap;vertical-align:middle;cursor:default;
+      background:#7048e8;color:#fff}
     .nbr-badge .nbr-sep{margin:0 5px;opacity:.45;font-weight:400}
   `;
   document.head.appendChild(style);
@@ -317,6 +322,107 @@
       host.appendChild(badge);
       load(badge, kind, id);
     }
+    markOurs();
+  }
+
+  // ---------- 우리 회사 아이디 (오토봇 계정 시트 · 포스트봇 키우기 시트) ----------
+  // 두 시트의 Apps Script 창구 주소·열쇠는 공개 파일에 넣지 않고, PC마다 탬퍼 메뉴 '우리 아이디 연결하기'로 한 번 넣음(GM 저장소).
+  // 창구의 '아이디만' 기능(op=ids, 아이디 전용 열쇠)으로 받음 — 비번은 처음부터 안 옴. 24시간마다 뒤에서 새로 받음
+  let OURS_SRC = GM_getValue('ours_src', null); // { auto: {url, key}, post: {url, key} }
+  const OURS_MS = 24 * 60 * 60 * 1000;
+  const NAVER_ID_RE = /^(?=.*[a-z])[a-z0-9_-]{3,20}$/;
+  const ID_HEAD = new Set(['아이디', 'id', '네이버', '네이버아이디', '계정', 'naver', 'naver id']);
+  let ours = GM_getValue('ours_v1', null); // { t, auto: [아이디], post: { 아이디: [탭, 상태] } }
+  let oursLoading = false;
+
+  // 연결 글자 한 줄: 오토봇주소|아이디 열쇠|포스트봇주소|아이디 열쇠
+  function askOursSrc() {
+    const cur = OURS_SRC ? [OURS_SRC.auto.url, OURS_SRC.auto.key, OURS_SRC.post.url, OURS_SRC.post.key].join('|') : '';
+    const v = prompt('우리 아이디 연결 글자 (오토봇주소|오토봇열쇠|포스트봇주소|포스트봇열쇠)', cur);
+    if (v == null) return;
+    const [au, ak, pu, pk] = v.split('|').map((x) => (x || '').trim());
+    if (!v.trim()) {
+      OURS_SRC = null; ours = null;
+      GM_setValue('ours_src', null); GM_setValue('ours_v1', null);
+      document.querySelectorAll('.nbr-ours').forEach((x) => x.remove());
+      return;
+    }
+    if (!/^https:\/\/script\.google\.com\//.test(au) || !/^https:\/\/script\.google\.com\//.test(pu) || !ak || !pk) {
+      alert('글자 모양이 달라요. 주소|열쇠|주소|열쇠 네 칸이어야 해요.');
+      return;
+    }
+    OURS_SRC = { auto: { url: au, key: ak }, post: { url: pu, key: pk } };
+    GM_setValue('ours_src', OURS_SRC);
+    loadOurs(true);
+  }
+
+  function gmJson(opt) {
+    return new Promise((res, rej) => GM_xmlhttpRequest({
+      timeout: 90000,
+      ...opt,
+      onload: (r) => { try { res(JSON.parse(r.responseText)); } catch (e) { rej(new Error('json')); } },
+      onerror: () => rej(new Error('net')),
+      ontimeout: () => rej(new Error('timeout')),
+    }));
+  }
+  async function fetchOurs() {
+    const out = { t: Date.now(), auto: [], post: {} };
+    // 오토봇 계정 시트: GET ?op=ids → { ids: [아이디] }
+    const a = await gmJson({ method: 'GET', url: OURS_SRC.auto.url + '?op=ids&key=' + encodeURIComponent(OURS_SRC.auto.key) });
+    if (!a || !a.ok) throw new Error('auto');
+    out.auto = (a.ids || []).map((x) => String(x).trim().toLowerCase()).filter((x) => NAVER_ID_RE.test(x));
+    // 포스트봇 시트: POST {op:'ids'} → { ids: { 아이디: [탭, 상태] } }
+    const b = await gmJson({
+      method: 'POST',
+      url: OURS_SRC.post.url,
+      headers: { 'Content-Type': 'application/json' },
+      data: JSON.stringify({ op: 'ids', key: OURS_SRC.post.key }),
+    });
+    if (!b || !b.ok) throw new Error('post');
+    for (const [id, v] of Object.entries(b.ids || {})) {
+      const k = id.trim().toLowerCase();
+      if (NAVER_ID_RE.test(k) && !ID_HEAD.has(k)) out.post[k] = [String(v[0] || ''), String(v[1] || '')];
+    }
+    return out;
+  }
+
+  function loadOurs(force) {
+    if (!OURS_SRC || oursLoading) return;
+    if (!force && ours && Date.now() - ours.t < OURS_MS) return;
+    oursLoading = true;
+    fetchOurs().then((o) => {
+      ours = o;
+      GM_setValue('ours_v1', o);
+      document.querySelectorAll('.nbr-ours').forEach((x) => x.remove());
+      markOurs();
+    }).catch(() => { /* 다음에 다시 */ }).finally(() => { oursLoading = false; });
+  }
+
+  let oursAutoSet = null;
+  function markOurs() {
+    if (!ours || !OURS_SRC) return;
+    if (!oursAutoSet || oursAutoSet.t !== ours.t) oursAutoSet = { t: ours.t, s: new Set(ours.auto) };
+    for (const badge of document.querySelectorAll('.nbr-badge[data-key^="blog:"]')) {
+      const prev = badge.previousElementSibling;
+      if (prev && prev.classList.contains('nbr-ours')) continue;
+      const id = badge.dataset.key.slice(5).toLowerCase();
+      const inAuto = oursAutoSet.s.has(id);
+      const p = ours.post[id];
+      if (!inAuto && !p) continue;
+      const chip = document.createElement('span');
+      chip.className = 'nbr-ours';
+      const parts = [];
+      if (inAuto) parts.push('오토봇');
+      if (p) parts.push('포스트봇 ' + p[0]);
+      chip.textContent = parts.join(' · ');
+      chip.title = `우리 회사 아이디 ${id}` + (inAuto ? '\n오토봇 계정 시트' : '') +
+        (p ? `\n포스트봇 ${p[0]} 탭` + (p[1] ? ` · 상태 ${p[1]}` : '') : '');
+      badge.before(chip);
+    }
+  }
+  if (typeof GM_registerMenuCommand === 'function') {
+    GM_registerMenuCommand('우리 아이디 연결하기', askOursSrc);
+    GM_registerMenuCommand('우리 아이디 새로 불러오기', () => loadOurs(true));
   }
 
   // ---------- '통합 20위' 탭 (ssc=tab.ur.all) ----------
@@ -630,7 +736,7 @@
   let enabled = GM_getValue('enabled', true);
   const toggleStyle = document.createElement('style');
   toggleStyle.textContent = `
-    html.nbr-off .nbr-badge, html.nbr-off .nbr-ur-tab, html.nbr-off .nbr-kw, html.nbr-off .nbr-kwbox, html.nbr-off .nbr-cat{display:none !important}
+    html.nbr-off .nbr-badge, html.nbr-off .nbr-ours, html.nbr-off .nbr-ur-tab, html.nbr-off .nbr-kw, html.nbr-off .nbr-kwbox, html.nbr-off .nbr-cat{display:none !important}
     .nbr-toggle{position:fixed;left:16px;bottom:16px;z-index:99999;width:34px;height:34px;border-radius:50%;
       border:none;cursor:pointer;font:700 14px/34px sans-serif;text-align:center;padding:0;
       background:#03c75a;color:#fff;box-shadow:0 2px 8px rgba(0,0,0,.2);opacity:.85;transition:opacity .15s}
@@ -647,7 +753,7 @@
   function applyEnabled() {
     document.documentElement.classList.toggle('nbr-off', !enabled);
     toggleBtn.title = '밤호박 검색 도우미 ' + (enabled ? '켜짐' : '꺼짐') + ' — 누르거나 Alt+Q 로 ' + (enabled ? '끄기' : '켜기');
-    if (enabled) { addUrTab(); scan(document); }
+    if (enabled) { addUrTab(); scan(document); loadOurs(); }
   }
   function toggleEnabled() {
     enabled = !enabled;
