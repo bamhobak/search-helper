@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         밤호박 검색 도우미
 // @namespace    bamhobak
-// @version      1.0.23
+// @version      1.0.24
 // @description  네이버 검색: 블로그 이웃 수·카페 등급/개설일/회원 수·통합 20위 버튼·키워드 월 검색량·분류·우리 아이디 표시
 // @match        https://search.naver.com/*
 // @match        https://m.search.naver.com/*
@@ -439,9 +439,10 @@
       }
       // 결과 상자가 overflow:hidden 이라 안에 두면 잘림 → 페이지 맨 위 층에 두고 프로필 줄 왼쪽에 맞춤
       const row = badge.closest('.sds-comps-profile') || badge.parentElement;
+      const frame = badge.closest('.api_subject_bx'); // 결과 상자(테두리) — 그 바깥 왼쪽에 둠
       box.classList.add('side');
       oursLayer().append(box);
-      oursPlaced.push({ box, row });
+      oursPlaced.push({ box, row, frame });
     }
     placeOurs();
   }
@@ -458,13 +459,14 @@
   }
   function placeOurs() {
     for (let i = oursPlaced.length - 1; i >= 0; i--) {
-      const { box, row } = oursPlaced[i];
+      const { box, row, frame } = oursPlaced[i];
       if (!row.isConnected || !box.isConnected) { box.remove(); oursPlaced.splice(i, 1); continue; }
       const r = row.getBoundingClientRect();
       if (!r.width && !r.height) { box.style.display = 'none'; continue; }
       box.style.display = '';
       const w = box.offsetWidth;
-      box.style.left = Math.max(4, r.left + window.scrollX - 14 - w) + 'px';
+      const edge = frame && frame.isConnected ? frame.getBoundingClientRect().left : r.left - 20;
+      box.style.left = Math.max(4, edge + window.scrollX - 16 - w) + 'px';
       box.style.top = (r.top + window.scrollY + r.height / 2 - box.offsetHeight / 2) + 'px';
     }
   }
