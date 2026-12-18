@@ -1,2 +1,1 @@
-# search-helper
-밤호박 검색 도우미 (탬퍼멍키)
+Install: https://bamhobak.github.io/search-helper/search-helper.user.js
