@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         밤호박 검색 도우미
 // @namespace    bamhobak
-// @version      1.0.24
+// @version      1.0.25
 // @description  네이버 검색: 블로그 이웃 수·카페 등급/개설일/회원 수·통합 20위 버튼·키워드 월 검색량·분류·우리 아이디 표시
 // @match        https://search.naver.com/*
 // @match        https://m.search.naver.com/*
@@ -115,7 +115,7 @@
     .nbr-ours.side{position:absolute;margin:0;flex-direction:column;align-items:flex-end}
     .nbr-ours-chip{display:inline-block;padding:2px 9px;border-radius:10px;font-size:12px;line-height:18px;
       font-weight:700;white-space:nowrap;cursor:default;color:#fff}
-    .nbr-ours-chip.auto{background:#e8590c}
+    .nbr-ours-chip.auto{background:#2b8a3e}
     .nbr-ours-chip.post{background:#7048e8}
     .nbr-badge .nbr-sep{margin:0 5px;opacity:.45;font-weight:400}
   `;
