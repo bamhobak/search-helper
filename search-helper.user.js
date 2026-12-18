@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         밤호박 검색 도우미
 // @namespace    bamhobak
-// @version      1.0.16
-// @description  네이버 검색: 블로그 이웃 수·카페 등급/개설일/회원 수·통합 20위 버튼·키워드 월 검색량
+// @version      1.0.18
+// @description  네이버 검색: 블로그 이웃 수·카페 등급/개설일/회원 수·통합 20위 버튼·키워드 월 검색량·분류
 // @match        https://search.naver.com/*
 // @match        https://m.search.naver.com/*
 // @grant        GM_xmlhttpRequest
@@ -43,7 +43,7 @@
   }
   if (typeof GM_registerMenuCommand === 'function') GM_registerMenuCommand('검색광고 키 넣기', askKeys);
 
-  const CACHE_KEY = 'nbr_cache_v3';
+  const CACHE_KEY = 'nbr_cache_v4';
   const CACHE_MS = 6 * 60 * 60 * 1000; // 6시간
   const MAX_PARALLEL = 4;
 
@@ -57,7 +57,7 @@
       parse(j) {
         if (j.isSuccess && j.result) {
           const x = j.result;
-          return { sub: x.subscriberCount || 0, day: x.dayVisitorCount, tot: x.totalVisitorCount, name: x.blogName };
+          return { sub: x.subscriberCount || 0, day: x.dayVisitorCount, tot: x.totalVisitorCount, name: x.blogName, official: !!x.officialBlog };
         }
         if (j.error && j.error.code === 'not_exist_blog') return { err: '없음' };
         return null;
@@ -106,6 +106,7 @@
     .nbr-badge.t1{background:#e7f1ff;color:#1c6dd0}
     .nbr-badge.t2{background:#e6f7ec;color:#0b8a3e}
     .nbr-badge.t3{background:#fff1e0;color:#d9480f}
+    .nbr-badge.official{background:#e6f7ec;color:#0b8a3e}
     .nbr-badge.err{background:#fff0f0;color:#c92a2a;font-weight:400}
     .nbr-badge .nbr-sep{margin:0 5px;opacity:.45;font-weight:400}
   `;
@@ -206,10 +207,16 @@
     }
     if (kind === 'blog') {
       const n = info.sub;
-      const t = tier(n, 300, 1000, 3000);
-      if (t) badge.classList.add(t);
-      badge.textContent = '이웃 ' + fmt(n);
-      badge.title = `${info.name || ''}\n이웃 ${fmt(n)}\n오늘 방문 ${fmt(info.day)}\n전체 방문 ${fmt(info.tot)}`;
+      // 공식 블로그(이름 옆 초록 체크)는 이웃 수 대신 '공식'만
+      if (info.official) {
+        badge.classList.add('official');
+        badge.textContent = '공식';
+      } else {
+        const t = tier(n, 300, 1000, 3000);
+        if (t) badge.classList.add(t);
+        badge.textContent = '이웃 ' + fmt(n);
+      }
+      badge.title = `${info.name || ''}${info.official ? ' (공식 블로그)' : ''}\n이웃 ${fmt(n)}\n오늘 방문 ${fmt(info.day)}\n전체 방문 ${fmt(info.tot)}`;
     } else {
       const n = info.mem;
       const t = tier(n, 1000, 10000, 100000);
@@ -341,11 +348,16 @@
 
     const kw = document.createElement('span');
     kw.className = 'nbr-kw';
-    // 검색량은 검색창 바깥 오른쪽
+    const cat = document.createElement('span');
+    cat.className = 'nbr-cat';
+    // 검색량은 검색창 바깥 오른쪽, 분류는 그 오른쪽
     const searchArea = document.querySelector('.search_area');
     if (searchArea) {
-      kw.classList.add('at-search');
-      searchArea.appendChild(kw);
+      const box = document.createElement('span');
+      box.className = 'nbr-kwbox';
+      box.append(kw, cat);
+      searchArea.appendChild(box);
+      fitKwBox(box);
     }
 
     const nav = document.querySelector('.lnb_nav_area');
@@ -354,17 +366,18 @@
       wrap.className = 'tab_menu';
       wrap.style.cssText = 'display:inline-block;vertical-align:middle;';
       wrap.append(a);
-      if (!searchArea) wrap.append(kw);
+      if (!searchArea) wrap.append(kw, cat);
       nav.insertBefore(wrap, nav.firstChild);
     } else {
       const box = document.createElement('div');
       box.className = 'nbr-ur-float';
       box.style.cssText = 'display:flex;align-items:center;background:#fff;padding:0 6px !important';
       box.append(a);
-      if (!searchArea) box.append(kw);
+      if (!searchArea) box.append(kw, cat);
       document.body.appendChild(box);
     }
     loadVolume(q, kw);
+    loadCategory(q, params, cat);
   }
 
   // ---------- 키워드 월 검색량 (검색광고 API keywordstool) ----------
@@ -375,11 +388,37 @@
     .nbr-kw:empty{display:none}
     .nbr-kw b{font-size:15px;color:#212529;font-weight:700}
     .nbr-kw.err{color:#c92a2a}
-    .nbr-kw.at-search{position:absolute;left:calc(100% + 18px);top:50%;transform:translateY(-50%);margin:0;
-      font-size:14px;z-index:5}
-    .nbr-kw.at-search b{font-size:17px}
+    .nbr-kwbox{position:absolute;left:calc(100% + 18px);top:50%;transform:translateY(-50%);z-index:5;
+      display:inline-flex;align-items:center;gap:12px;white-space:nowrap}
+    .nbr-kwbox.stack{flex-direction:column;align-items:flex-start;gap:3px}
+    .nbr-kwbox .nbr-kw{margin:0;font-size:14px}
+    .nbr-kwbox .nbr-kw b{font-size:17px}
+    .nbr-cat{display:inline-flex;align-items:center;gap:6px;font-size:13px;white-space:nowrap;cursor:default}
+    .nbr-cat:empty{display:none}
+    .nbr-cat-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:11px;line-height:18px;
+      background:#f1f3f5;color:#495057;font-weight:600}
+    .nbr-cat-chip i{font-style:normal;font-weight:400;opacity:.6}
+    .nbr-cat-chip.ad{background:#fff4e6;color:#d9480f}
+    .nbr-cat-chip.top{background:#e7f5ff;color:#1864ab}
+    .nbr-cat-chip.none{background:none;color:#adb5bd;font-weight:400;padding:2px 2px}
   `;
   document.head.appendChild(kwStyle);
+
+  // 오른쪽 위 로그인·메뉴 단추에 닿으면 분류를 검색량 아래 줄로 내림
+  function fitKwBox(box) {
+    let raf = 0;
+    const fit = () => {
+      raf = 0;
+      const gnb = document.querySelector('#gnb_lst, #gnb');
+      const limit = (gnb && gnb.getBoundingClientRect().left) || window.innerWidth;
+      box.classList.remove('stack');
+      if (box.getBoundingClientRect().right > limit - 10) box.classList.add('stack');
+    };
+    const later = () => { if (!raf) raf = requestAnimationFrame(fit); };
+    new MutationObserver(later).observe(box, { childList: true, subtree: true, characterData: true });
+    window.addEventListener('resize', later);
+    later();
+  }
 
   async function sign(msg) {
     const enc = new TextEncoder();
@@ -459,11 +498,157 @@
     }
   }
 
+  // ---------- 키워드 분류 ----------
+  // ① 네이버가 키워드에 붙인 값: 통합검색 '건강·의학 관련 브랜드 콘텐츠' 칸 제목(광고 붙는 키워드만)
+  // ② 상위 글로 미룬 값: 블로그 탭 위 7개 글의 자동 주제(postTopics) 중 많은 것
+  // 뜻이 달라서 합치지 않고 따로 보여 줌
+  const AD_CAT_RE = /^\s*(.+?)\s*관련 브랜드 콘텐츠\s*$/;
+  const POST_NO_RE = /^https?:\/\/(?:m\.)?blog\.naver\.com\/([A-Za-z0-9_-]{3,})\/(\d{6,})/i;
+  const TOPN = 7;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  function adCatIn(doc) {
+    for (const h of doc.querySelectorAll('h2')) {
+      const m = (h.textContent || '').match(AD_CAT_RE);
+      if (m) return m[1];
+    }
+    return null;
+  }
+
+  function postsIn(doc) {
+    const out = [];
+    const seen = new Set();
+    for (const a of doc.querySelectorAll('a[href*="blog.naver.com/"]')) {
+      if (a.closest('.nbr-badge, [class*="power-contents"]')) continue;
+      const m = (a.getAttribute('href') || '').match(POST_NO_RE);
+      if (!m) continue;
+      const k = m[1] + '/' + m[2];
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push({ id: m[1], no: m[2] });
+      if (out.length >= TOPN) break;
+    }
+    return out;
+  }
+
+  async function getPage(ssc, q) {
+    const r = await fetch('/search.naver?ssc=' + ssc + '&query=' + encodeURIComponent(q), { credentials: 'include' });
+    if (!r.ok) throw new Error('http ' + r.status);
+    return new DOMParser().parseFromString(await r.text(), 'text/html');
+  }
+
+  // ① (통합검색이면 지금 화면, 아니면 통합검색을 한 번 받아 옴)
+  async function loadAdCat(q, params) {
+    const ck = 'adcat:' + q.replace(/\s+/g, '').toUpperCase();
+    const c = cache[ck];
+    if (c && Date.now() - c.t < CACHE_MS) return c.v;
+    const ssc = params.get('ssc');
+    const where = params.get('where');
+    let v = null;
+    if (ssc ? ssc === 'tab.nx.all' : (!where || where === 'nexearch')) {
+      for (let i = 0; i < 6 && !(v = adCatIn(document)); i++) await sleep(700);
+    } else {
+      v = adCatIn(await getPage('tab.nx.all', q));
+    }
+    cache[ck] = { v, t: Date.now() };
+    saveCache();
+    return v;
+  }
+
+  // 글 하나의 자동 주제 (m.blog 글 HTML 안 \"postTopics\":{...})
+  function fetchTopic(p) {
+    const key = 'pt:' + p.id + '/' + p.no;
+    const c = cache[key];
+    if (c) return Promise.resolve({ ...c, cached: true });
+    return new Promise((res) => GM_xmlhttpRequest({
+      method: 'GET',
+      url: 'https://m.blog.naver.com/' + p.id + '/' + p.no,
+      headers: { Referer: 'https://search.naver.com/' },
+      timeout: 15000,
+      onload: (r) => {
+        let out = { s: null, f: null };
+        try {
+          const t = r.responseText || '';
+          let m = t.match(/\\"postTopics\\":(\{.*?\})/);
+          let o = null;
+          if (m) o = JSON.parse(JSON.parse('"' + m[1] + '"'));
+          else if ((m = t.match(/"postTopics":(\{.*?\})/))) o = JSON.parse(m[1]);
+          if (o) out = { s: o.short_ai_directory_name || null, f: o.full_ai_directory_name || null };
+        } catch (e) { /* 주제 못 읽음 */ }
+        if (r.status === 200) { out.t = Date.now(); cache[key] = out; saveCache(); }
+        res(out);
+      },
+      onerror: () => res({ s: null }),
+      ontimeout: () => res({ s: null }),
+    }));
+  }
+
+  async function loadTopCat(q, params) {
+    const doc = params.get('ssc') === 'tab.blog.all' ? document : await getPage('tab.blog.all', q);
+    const posts = postsIn(doc);
+    const got = [];
+    for (const p of posts) {
+      const t = await fetchTopic(p);
+      got.push(t);
+      if (!t.cached) await sleep(300); // 0.3초 띄워 보냄
+    }
+    const isReal = (s) => s && s !== '분류되지않음';
+    const cnt = {};
+    for (const t of got) if (isReal(t.s)) cnt[t.s] = (cnt[t.s] || 0) + 1;
+    const rank = Object.entries(cnt).sort((a, b) => b[1] - a[1]);
+    const fine = {};
+    for (const t of got) if (isReal(t.s) && t.f) fine[t.f] = (fine[t.f] || 0) + 1;
+    return { n: got.length, rank, fine: Object.entries(fine).sort((a, b) => b[1] - a[1]) };
+  }
+
+  function chip(cls, label, text, title) {
+    const x = document.createElement('span');
+    x.className = 'nbr-cat-chip ' + cls;
+    if (label) {
+      const i = document.createElement('i');
+      i.textContent = label;
+      x.append(i);
+    }
+    x.append(text);
+    if (title) x.title = title;
+    return x;
+  }
+
+  async function loadCategory(q, params, el) {
+    if (location.hostname !== 'search.naver.com') return;
+    const adSlot = document.createElement('span');
+    const topSlot = chip('top none', '', '상위글 분류 …');
+    el.append(adSlot, topSlot);
+
+    loadAdCat(q, params).then((v) => {
+      if (v) adSlot.replaceWith(chip('ad', '분류', v, `네이버가 이 키워드에 붙인 분류\n(통합검색 '${v} 관련 브랜드 콘텐츠' 칸)`));
+      else adSlot.remove();
+    }).catch(() => adSlot.remove());
+
+    try {
+      const r = await loadTopCat(q, params);
+      if (!r.rank.length) {
+        topSlot.replaceWith(chip('top none', '', r.n ? '상위글 분류 없음' : '상위글 없음'));
+        return;
+      }
+      const [a, b] = r.rank;
+      // 1등이 절반이 안 되면 위 두 개를 같이
+      let text = `${a[0]} ${a[1]}/${r.n}`;
+      if (a[1] * 2 < r.n && b) text += ` · ${b[0]} ${b[1]}/${r.n}`;
+      const tip = `블로그 탭 위 ${r.n}개 글의 자동 주제\n` +
+        r.rank.map(([k, v]) => `${k} ${v}`).join('\n') +
+        (r.fine.length ? '\n\n세부\n' + r.fine.map(([k, v]) => `${k} ${v}`).join('\n') : '');
+      topSlot.replaceWith(chip('top', '상위글', text, tip));
+    } catch (e) {
+      topSlot.replaceWith(chip('top none', '', '상위글 분류 실패'));
+    }
+  }
+
   // ---------- 켜기/끄기 (왼쪽 아래 아이콘 · Alt+Q · 탬퍼 메뉴) ----------
   let enabled = GM_getValue('enabled', true);
   const toggleStyle = document.createElement('style');
   toggleStyle.textContent = `
-    html.nbr-off .nbr-badge, html.nbr-off .nbr-ur-tab, html.nbr-off .nbr-kw{display:none !important}
+    html.nbr-off .nbr-badge, html.nbr-off .nbr-ur-tab, html.nbr-off .nbr-kw, html.nbr-off .nbr-kwbox, html.nbr-off .nbr-cat{display:none !important}
     .nbr-toggle{position:fixed;left:16px;bottom:16px;z-index:99999;width:34px;height:34px;border-radius:50%;
       border:none;cursor:pointer;font:700 14px/34px sans-serif;text-align:center;padding:0;
       background:#03c75a;color:#fff;box-shadow:0 2px 8px rgba(0,0,0,.2);opacity:.85;transition:opacity .15s}
