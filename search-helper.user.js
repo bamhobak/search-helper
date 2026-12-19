@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         밤호박 검색 도우미
 // @namespace    bamhobak
-// @version      1.0.28
+// @version      1.0.29
 // @description  네이버 검색: 블로그 이웃 수·카페 등급/개설일/회원 수·통합 20위 버튼·키워드 월 검색량·분류·우리 아이디 표시
 // @match        https://search.naver.com/*
 // @match        https://m.search.naver.com/*
@@ -402,11 +402,81 @@
     fetchOurs().then((o) => {
       ours = o;
       GM_setValue('ours_v1', o);
-      document.querySelectorAll('.nbr-ours').forEach((x) => x.remove());
-      oursPlaced.length = 0;
-      document.querySelectorAll('.nbr-badge[data-ours]').forEach((x) => delete x.dataset.ours);
-      markOurs();
+      remarkOurs();
+      resolveBlogMap();
     }).catch(() => { /* 다음에 다시 */ }).finally(() => { oursLoading = false; });
+  }
+
+  function remarkOurs() {
+    document.querySelectorAll('.nbr-ours').forEach((x) => x.remove());
+    oursPlaced.length = 0;
+    document.querySelectorAll('.nbr-badge[data-ours]').forEach((x) => delete x.dataset.ours);
+    markOurs();
+  }
+
+  // ---- 로그인 아이디 ≠ 블로그 주소 (bomb4905 → bomb4905d, rtyrty999 → ceranz) ----
+  // 우리 아이디마다 m.blog 블로그 정보로 블로그 주소를 한 번 찾아 저장(로그인 쿠키 없이 — 내 계정과 엮이지 않게).
+  // 처음 한 번만 전부(2개씩 0.15초 간격, 몇 분), 그다음은 새 아이디만. 주소는 30일, 못 찾은 것(초기화중 등)은 하루 뒤 다시
+  const BLOGMAP_KEY = 'blogmap_v1'; // { 로그인아이디: [블로그주소 또는 '', 찾은 시각] }
+  let blogMap = GM_getValue(BLOGMAP_KEY, null) || {};
+  let revMap = {}; // 블로그주소 → 로그인아이디 (서로 다른 것만)
+  function buildRev() {
+    revMap = {};
+    for (const [k, v] of Object.entries(blogMap)) if (v && v[0] && v[0] !== k) revMap[v[0]] = k;
+  }
+  buildRev();
+  function lookupBlogId(id) {
+    return new Promise((res) => GM_xmlhttpRequest({
+      method: 'GET',
+      url: 'https://m.blog.naver.com/api/blogs/' + encodeURIComponent(id),
+      headers: { Referer: 'https://m.blog.naver.com/' + id, Accept: 'application/json' },
+      anonymous: true,
+      timeout: 15000,
+      onload: (r) => {
+        try {
+          const j = JSON.parse(r.responseText);
+          if (j.isSuccess && j.result) res(String(j.result.blogId || '').toLowerCase());
+          else res(r.status === 200 || (j && j.error) ? '' : undefined); // 초기화중·없음 = '' / 그 밖 = 다음에
+        } catch (e) { res(undefined); }
+      },
+      onerror: () => res(undefined),
+      ontimeout: () => res(undefined),
+    }));
+  }
+  let mapping = false;
+  async function resolveBlogMap() {
+    if (mapping || !ours || !OURS_SRC) return;
+    mapping = true;
+    try {
+      const now = Date.now();
+      const all = [...new Set([...ours.auto, ...Object.keys(ours.post)])];
+      const todo = all.filter((id) => {
+        const e = blogMap[id];
+        if (!e) return true;
+        return now - e[1] > (e[0] ? 30 : 1) * 864e5;
+      });
+      if (!todo.length) return;
+      let i = 0, changed = false, sinceSave = 0;
+      const flush = () => {
+        GM_setValue(BLOGMAP_KEY, blogMap);
+        if (changed) { buildRev(); remarkOurs(); changed = false; }
+      };
+      const worker = async () => {
+        while (i < todo.length) {
+          const id = todo[i++];
+          const b = await lookupBlogId(id);
+          if (b !== undefined) {
+            const prev = blogMap[id];
+            blogMap[id] = [b, Date.now()];
+            if (b && b !== id && (!prev || prev[0] !== b)) changed = true;
+            if (++sinceSave >= 200) { sinceSave = 0; flush(); }
+          }
+          await sleep(150);
+        }
+      };
+      await Promise.all([worker(), worker()]);
+      flush();
+    } finally { mapping = false; }
   }
 
   let oursAutoSet = null;
@@ -417,9 +487,11 @@
     for (const badge of document.querySelectorAll('.nbr-badge[data-key^="blog:"]')) {
       if (badge.dataset.ours) continue;
       badge.dataset.ours = '1';
-      const id = badge.dataset.key.slice(5).toLowerCase();
+      const blogId = badge.dataset.key.slice(5).toLowerCase();
+      const id = revMap[blogId] || blogId; // 블로그 주소가 로그인 아이디와 다르면 로그인 아이디로
       const inAuto = oursAutoSet.s.has(id);
       const p = ours.post[id];
+      const via = id !== blogId ? `\n로그인 아이디 ${id} (블로그 주소 ${blogId})` : '';
       if (!inAuto && !p) continue;
       const box = document.createElement('span');
       box.className = 'nbr-ours';
@@ -427,14 +499,14 @@
         const x = document.createElement('span');
         x.className = 'nbr-ours-chip auto';
         x.textContent = '밤호박'; // 초록 = 오토봇 계정 시트(우리 아이디)
-        x.title = `우리 아이디 ${id}\n오토봇 계정 시트`;
+        x.title = `우리 아이디 ${id}\n오토봇 계정 시트` + via;
         box.append(x);
       }
       if (p) {
         const x = document.createElement('span');
         x.className = 'nbr-ours-chip post';
         x.textContent = '밤호박'; // 보라 = 포스트봇 시트(육성 아이디)
-        x.title = `육성 아이디 ${id}\n포스트봇 ${p[0]} 탭` + (p[1] ? ` · 상태 ${p[1]}` : '');
+        x.title = `육성 아이디 ${id}\n포스트봇 ${p[0]} 탭` + (p[1] ? ` · 상태 ${p[1]}` : '') + via;
         box.append(x);
       }
       // 결과 상자가 overflow:hidden 이라 안에 두면 잘림 → 페이지 맨 위 층에 두고 프로필 줄 왼쪽에 맞춤
@@ -810,7 +882,7 @@
   function applyEnabled() {
     document.documentElement.classList.toggle('nbr-off', !enabled);
     toggleBtn.title = '밤호박 검색 도우미 ' + (enabled ? '켜짐' : '꺼짐') + ' — 누르거나 Alt+Q 로 ' + (enabled ? '끄기' : '켜기');
-    if (enabled) { addUrTab(); scan(document); loadOurs(); }
+    if (enabled) { addUrTab(); scan(document); loadOurs(); resolveBlogMap(); }
   }
   function toggleEnabled() {
     enabled = !enabled;
